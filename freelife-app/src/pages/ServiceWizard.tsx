@@ -3,7 +3,7 @@ import { useAuth } from "../lib/auth";
 import { Field } from "../components/ui";
 import { C, CATEGORIES, TIER_LABEL, btn, card } from "../lib/theme";
 import { publicMediaUrl, rpcMessage, type BillingPeriod, type FlProfile, type ServiceType } from "../lib/supabase";
-import { SERVICE_TYPES, serviceTypeOf } from "../lib/service-display";
+import { RECOMMENDED_SEARCH_TAGS, SERVICE_TYPES, searchTagsOf, serviceTypeOf, type ConsultMode } from "../lib/service-display";
 
 export type WizardService = {
   id: string;
@@ -35,7 +35,7 @@ type CheckItem = { id: string; ok: boolean; title: string; detail: string };
 
 const STEPS = [
   { label: "概覽", title: "先用一句話說明這份服務", sub: "標題、類型和類別就夠存成草稿。其餘等你確認要刊登再補，大約一分鐘。" },
-  { label: "定價", title: "排出企業看得到的方案", sub: "諮詢和專案包並排三個方案。月費顧問只留一個每月欄位。" },
+  { label: "定價", title: "排出企業看得到的方案", sub: "依服務類型選擇方案。沒填完也能先存成草稿。" },
   { label: "說明", title: "服務說明與常見問題", sub: "說明會出現在服務頁。常見問題可以先留空。" },
   { label: "需求", title: "下單前想問企業的事", sub: "例如預算、既有素材和期望時程。" },
   { label: "圖片", title: "封面與圖片", sub: "第一張會當成封面。最多 8 張。" },
@@ -54,9 +54,9 @@ const SUBCATEGORIES: Record<string, string[]> = {
 };
 
 const TYPE_HINT: Record<ServiceType, string> = {
-  consult: "單次深度諮詢。三個方案等刊登前再補。",
+  consult: "可以只刊登一個一次性諮詢方案，例如 1 小時 NT$888，也可以改成三級方案。",
   package: "有範圍的專案。三個方案等刊登前再補。",
-  retainer: "每月固定合作。刊登時只需要一個月費方案。",
+  retainer: "每月固定合作為主。也可以加一個選填的首次單買試做。",
 };
 
 const TIERS: Tier[] = ["basic", "standard", "premium"];
@@ -88,9 +88,17 @@ function parseWhole(raw: string): number | null {
   return Number(text);
 }
 
-function tagsOf(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.map((item) => String(item).trim()).filter(Boolean).slice(0, 5);
+function keptTiers(serviceType: ServiceType, consultMode: ConsultMode, trialOn: boolean): Tier[] {
+  if (serviceType === "package") return TIERS;
+  if (serviceType === "consult") return consultMode === "single" ? ["basic"] : TIERS;
+  return trialOn ? ["basic", "standard"] : ["basic"];
+}
+
+function packageTitle(serviceType: ServiceType, tier: Tier, consultMode: ConsultMode): string {
+  if (serviceType === "retainer" && tier === "basic") return "正式月費顧問";
+  if (serviceType === "retainer" && tier === "standard") return "首次單買試做";
+  if (serviceType === "consult" && consultMode === "single") return "單一諮詢方案";
+  return TIER_LABEL[tier];
 }
 
 function missingColumn(err: unknown, column: string): boolean {
@@ -106,6 +114,8 @@ function buildChecks(input: {
   description: string;
   images: string[];
   serviceType: ServiceType;
+  consultMode: ConsultMode;
+  trialOn: boolean;
   packages: PkgDraft[];
   onboarded: boolean | null;
 }): CheckItem[] {
@@ -123,9 +133,9 @@ function buildChecks(input: {
     title: "封面圖片",
     detail: input.images.length > 8 ? "最多 8 張" : input.images.length < 1 ? "至少上傳 1 張，第一張會當封面" : "已上傳",
   });
-  const visible = input.serviceType === "retainer" ? input.packages.filter((pkg) => pkg.tier === "basic") : input.packages;
+  const visible = input.packages.filter((pkg) => keptTiers(input.serviceType, input.consultMode, input.trialOn).includes(pkg.tier));
   for (const pkg of visible) {
-    const label = input.serviceType === "retainer" ? "月費方案" : TIER_LABEL[pkg.tier];
+    const label = packageTitle(input.serviceType, pkg.tier, input.consultMode);
     const price = parseWhole(pkg.price);
     const days = parseWhole(pkg.delivery_days);
     const rev = parseWhole(pkg.revisions);
@@ -217,9 +227,11 @@ export function ServiceWizard({
   const [title, setTitle] = useState(existing?.title || "");
   const [category, setCategory] = useState(existing?.category || CATEGORIES[0]);
   const [subcategory, setSubcategory] = useState(existing?.subcategory || "");
-  const [tags, setTags] = useState<string[]>(tagsOf(existing?.search_tags));
+  const [tags, setTags] = useState<string[]>(searchTagsOf(existing?.search_tags));
   const [tagDraft, setTagDraft] = useState("");
   const [serviceType, setServiceType] = useState<ServiceType>(serviceTypeOf(existing?.service_type));
+  const [consultMode, setConsultMode] = useState<ConsultMode>("single");
+  const [trialOn, setTrialOn] = useState(false);
   const [description, setDescription] = useState(existing?.description || "");
   const [images, setImages] = useState<string[]>(existing?.images || []);
   const [packages, setPackages] = useState<PkgDraft[]>(blankPackages());
@@ -236,6 +248,7 @@ export function ServiceWizard({
   const [persistedId, setPersistedId] = useState<string | null>(existing?.id ?? null);
   const [persistedStatus, setPersistedStatus] = useState(existing?.status || "draft");
   const [persistedType, setPersistedType] = useState<ServiceType>(serviceTypeOf(existing?.service_type));
+  const [persistedConsultMode, setPersistedConsultMode] = useState<ConsultMode>("single");
   const [persistedSlug, setPersistedSlug] = useState(existing?.slug || "");
   const [knownTiers, setKnownTiers] = useState<Set<Tier>>(new Set());
 
@@ -277,6 +290,13 @@ export function ServiceWizard({
           };
         }));
         setKnownTiers(known);
+        const loadedType = serviceTypeOf(existing.service_type);
+        if (loadedType === "consult") {
+          const mode: ConsultMode = known.has("standard") || known.has("premium") ? "triple" : "single";
+          setConsultMode(mode);
+          setPersistedConsultMode(mode);
+        }
+        if (loadedType === "retainer") setTrialOn(known.has("standard"));
       }
       if (faqRes.data?.length) setFaqs(faqRes.data.map((row: FaqDraft) => ({ question: row.question, answer: row.answer })));
       if (portRes.data?.length) {
@@ -288,9 +308,11 @@ export function ServiceWizard({
   }, [sb, existing]);
 
   const retainer = serviceType === "retainer";
-  const visibleTiers = retainer ? (["basic"] as Tier[]) : TIERS;
+  const singleConsult = serviceType === "consult" && consultMode === "single";
+  const keep = keptTiers(serviceType, consultMode, trialOn);
+  const pricingTiers: Tier[] = retainer ? ["basic"] : keep;
   const subs = SUBCATEGORIES[category] || [];
-  const checks = buildChecks({ description, images, serviceType, packages, onboarded });
+  const checks = buildChecks({ description, images, serviceType, consultMode, trialOn, packages, onboarded });
   const ready = checks.every((item) => item.ok);
   const stepMeta = STEPS[step];
 
@@ -304,6 +326,7 @@ export function ServiceWizard({
     if (description.trim().length > 5000) next.description = "服務介紹最多 5000 字";
     if (images.length > 8) next.images = "圖片最多 8 張";
     for (const pkg of packages) {
+      if (!keep.includes(pkg.tier)) continue;
       if (!packageTouched(pkg) && !knownTiers.has(pkg.tier)) continue;
       if (pkg.name.trim().length > 40) next[`${pkg.tier}-name`] = "方案名稱最多 40 字";
       if (pkg.summary.trim().length > 120) next[`${pkg.tier}-summary`] = "簡短說明最多 120 字";
@@ -319,6 +342,20 @@ export function ServiceWizard({
     if (partialFaq) next.faq = "問題與回答請一起填寫";
     if (ports.some((port) => port.title.trim() && port.title.trim().length < 2)) next.port = "作品標題至少 2 個字";
     return next;
+  };
+
+  const toggleRecommended = (tag: string) => {
+    if (tags.includes(tag)) {
+      setTags(tags.filter((item) => item !== tag));
+      setErrors((curr) => ({ ...curr, tags: "" }));
+      return;
+    }
+    if (tags.length >= 5) {
+      setErrors((curr) => ({ ...curr, tags: "搜尋標籤最多 5 個，每個 20 字以內，且不重複" }));
+      return;
+    }
+    setTags([...tags, tag]);
+    setErrors((curr) => ({ ...curr, tags: "" }));
   };
 
   const addTag = () => {
@@ -348,9 +385,9 @@ export function ServiceWizard({
     }
     setBusy(true);
     setFormError("");
-    const liveChecks = buildChecks({ description, images, serviceType, packages, onboarded });
+    const liveChecks = buildChecks({ description, images, serviceType, consultMode, trialOn, packages, onboarded });
     const complete = liveChecks.every((item) => item.ok);
-    const shapeChanged = persistedType !== serviceType;
+    const shapeChanged = persistedType !== serviceType || (serviceType === "consult" && persistedConsultMode !== consultMode);
     const interim: "draft" | "paused" | "active" =
       persistedStatus === "active" && !shapeChanged && complete ? "active"
       : persistedStatus === "active" ? "paused"
@@ -387,18 +424,17 @@ export function ServiceWizard({
       setPersistedSlug(slug);
       setPersistedStatus(interim);
       setPersistedType(serviceType);
+      setPersistedConsultMode(consultMode);
 
-      const trimRetainer = retainer && (Boolean(opts.publish) || step === 1);
       const nextKnown = new Set(knownTiers);
       for (const pkg of packages) {
-        const show = retainer ? pkg.tier === "basic" : true;
-        if (!show) continue;
+        if (!keep.includes(pkg.tier)) continue;
         if (!packageTouched(pkg) && !knownTiers.has(pkg.tier)) continue;
-        const billing: BillingPeriod = retainer ? "monthly" : "one_time";
+        const billing: BillingPeriod = retainer && pkg.tier === "basic" ? "monthly" : "one_time";
         const mode = await upsertPackage(sb, {
           service_id: serviceId,
           tier: pkg.tier,
-          name: pkg.name.trim(),
+          name: pkg.name.trim() || (retainer && pkg.tier === "standard" ? "首次單買試做" : ""),
           summary: pkg.summary.trim(),
           billing_period: billing,
           price: parseWhole(pkg.price) ?? 0,
@@ -406,16 +442,16 @@ export function ServiceWizard({
           revisions: parseWhole(pkg.revisions) ?? 0,
           features: pkg.features.map((item) => item.trim()).filter(Boolean),
         });
-        if (retainer && mode === "legacy") {
+        if (retainer && pkg.tier === "basic" && mode === "legacy") {
           throw new Error("資料庫尚未支援每月計費，這次沒有刪除原有方案。");
         }
         nextKnown.add(pkg.tier);
       }
-      if (trimRetainer) {
-        const { error } = await sb.from("service_packages").delete().eq("service_id", serviceId).in("tier", ["standard", "premium"]);
+      for (const tier of TIERS) {
+        if (keep.includes(tier) || !knownTiers.has(tier)) continue;
+        const { error } = await sb.from("service_packages").delete().eq("service_id", serviceId).eq("tier", tier);
         if (error) throw error;
-        nextKnown.delete("standard");
-        nextKnown.delete("premium");
+        nextKnown.delete(tier);
       }
       setKnownTiers(nextKnown);
 
@@ -521,7 +557,7 @@ export function ServiceWizard({
         ))}
       </nav>
       <h3 style={{ fontSize: 20, color: C.ink, marginBottom: 6 }}>{stepMeta.title}</h3>
-      <p style={{ color: C.ink2, lineHeight: 1.7, marginBottom: 16 }}>{stepMeta.sub}</p>
+      <p style={{ color: C.ink2, lineHeight: 1.7, marginBottom: 16 }}>{step === 1 ? (singleConsult ? "只排一個一次性諮詢方案，例如 1 小時 NT$888。也可以改成三級方案。" : retainer ? "每月方案是主方案。首次單買試做可以先不填。" : "三個一次性方案並排。沒填完也能先存。") : stepMeta.sub}</p>
 
       {step === 0 ? (
         <div>
@@ -533,7 +569,12 @@ export function ServiceWizard({
               {SERVICE_TYPES.map((item) => {
                 const selected = serviceType === item.id;
                 return (
-                  <button key={item.id} type="button" role="radio" aria-checked={selected} onClick={() => setServiceType(item.id)} style={{ border: `1px solid ${selected ? C.forest : C.line}`, background: selected ? C.forest : C.white, color: selected ? C.ivory : C.ink2, borderRadius: 999, padding: "9px 14px", fontWeight: 700, fontSize: 14 }}>
+                  <button key={item.id} type="button" role="radio" aria-checked={selected} onClick={() => {
+                    if (item.id === serviceType) return;
+                    setServiceType(item.id);
+                    if (item.id === "consult") setConsultMode(knownTiers.has("standard") || knownTiers.has("premium") ? "triple" : "single");
+                    if (item.id === "retainer") setTrialOn(knownTiers.has("standard"));
+                  }} style={{ border: `1px solid ${selected ? C.forest : C.line}`, background: selected ? C.forest : C.white, color: selected ? C.ivory : C.ink2, borderRadius: 999, padding: "9px 14px", fontWeight: 700, fontSize: 14 }}>
                     {item.label}
                   </button>
                 );
@@ -556,6 +597,18 @@ export function ServiceWizard({
             </select>
           </label>
           <div style={{ marginBottom: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: C.ink2, marginBottom: 6 }}>推薦搜尋標籤</div>
+            <p style={{ margin: "0 0 8px", fontSize: 13, color: C.ink3, lineHeight: 1.6 }}>點一下加入，最多 5 個。也可以自己輸入。</p>
+            <div role="group" aria-label="推薦搜尋標籤" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+              {RECOMMENDED_SEARCH_TAGS.map((tag) => {
+                const selected = tags.includes(tag);
+                return (
+                  <button key={tag} type="button" aria-pressed={selected} onClick={() => toggleRecommended(tag)} style={{ border: `1px solid ${selected ? C.forest : C.line}`, background: selected ? C.forest : C.white, color: selected ? C.ivory : C.ink2, borderRadius: 999, padding: "8px 12px", fontWeight: 700, fontSize: 13, lineHeight: 1.4 }}>
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
             <div style={{ fontSize: 13, fontWeight: 700, color: C.ink2, marginBottom: 6 }}>搜尋標籤（選填，最多 5 個）</div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
               {tags.map((tag) => (
@@ -575,51 +628,77 @@ export function ServiceWizard({
       ) : null}
 
       {step === 1 ? (
-        <div className="fl-price-scroll">
-          <table className={retainer ? "fl-price-table is-retainer" : "fl-price-table"}>
-            <thead>
-              <tr>
-                <th />
-                {visibleTiers.map((tier) => <th key={tier} scope="col">{retainer ? "月費方案" : TIER_LABEL[tier]}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              <PriceRow label="方案名稱" tiers={visibleTiers} packages={packages} errors={errors} field="name" placeholder={retainer ? "每月顧問" : "入門健檢"} tierName={(tier) => retainer ? "月費方案" : TIER_LABEL[tier]} onChange={patchPackage} />
-              <PriceRow label="簡短說明" tiers={visibleTiers} packages={packages} errors={errors} field="summary" placeholder="一句話說這個方案包含什麼" tierName={(tier) => retainer ? "月費方案" : TIER_LABEL[tier]} onChange={patchPackage} />
-              <PriceRow label={retainer ? "每月天數" : "交付天數"} tiers={visibleTiers} packages={packages} errors={errors} field="delivery_days" placeholder="5" tierName={(tier) => retainer ? "月費方案" : TIER_LABEL[tier]} onChange={patchPackage} />
-              <PriceRow label={retainer ? "每月修改" : "修改次數"} tiers={visibleTiers} packages={packages} errors={errors} field="revisions" placeholder="1" tierName={(tier) => retainer ? "月費方案" : TIER_LABEL[tier]} onChange={patchPackage} />
-              <tr>
-                <th scope="row">包含內容</th>
-                {visibleTiers.map((tier) => {
-                  const pkg = packages.find((item) => item.tier === tier)!;
+        <div>
+          {serviceType === "consult" ? (
+            <fieldset style={{ border: "none", padding: 0, margin: "0 0 16px" }}>
+              <legend style={{ fontSize: 13, fontWeight: 700, color: C.ink2, marginBottom: 8 }}>諮詢方案</legend>
+              <div role="radiogroup" aria-label="諮詢方案" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {([
+                  ["single", "單一諮詢方案"],
+                  ["triple", "三級方案"],
+                ] as const).map(([id, label]) => {
+                  const selected = consultMode === id;
                   return (
-                    <td key={tier}>
-                      <span className="fl-tier-tag">{retainer ? "月費方案" : TIER_LABEL[tier]}</span>
-                      <FeatureList items={pkg.features} onChange={(features) => patchPackage(tier, { features })} />
-                      {errors[`${tier}-feat`] ? <div style={{ color: "#B4533C", fontSize: 12, marginTop: 4 }}>{errors[`${tier}-feat`]}</div> : null}
-                    </td>
+                    <button key={id} type="button" role="radio" aria-checked={selected} onClick={() => setConsultMode(id)} style={{ border: `1px solid ${selected ? C.forest : C.line}`, background: selected ? C.forest : C.white, color: selected ? C.ivory : C.ink2, borderRadius: 999, padding: "9px 14px", fontWeight: 700, fontSize: 14 }}>
+                      {label}
+                    </button>
                   );
                 })}
-              </tr>
-              <tr>
-                <th scope="row">{retainer ? "每月價格" : "價格 NT$"}</th>
-                {visibleTiers.map((tier) => {
-                  const pkg = packages.find((item) => item.tier === tier)!;
-                  return (
-                    <td key={tier}>
-                      <span className="fl-tier-tag">{retainer ? "月費方案" : TIER_LABEL[tier]}</span>
-                      <span style={{ position: "relative", display: "block" }}>
-                        <input className="fl-mini" inputMode="numeric" aria-label={retainer ? "每月價格" : `${TIER_LABEL[tier]}價格`} value={pkg.price} placeholder="4800" onChange={(event) => patchPackage(tier, { price: event.target.value })} style={{ paddingRight: retainer ? 42 : 12 }} />
-                        {retainer ? <span aria-hidden="true" style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", color: C.ink3 }}>/月</span> : null}
-                      </span>
-                      {errors[`${tier}-price`] ? <div style={{ color: "#B4533C", fontSize: 12, marginTop: 4 }}>{errors[`${tier}-price`]}</div> : null}
-                    </td>
-                  );
-                })}
-              </tr>
-            </tbody>
-          </table>
-          {retainer ? <p style={{ fontSize: 13, color: C.ink3, marginTop: 4 }}>每月天數也可以當成你的回應週期。</p> : <p style={{ fontSize: 13, color: C.ink3 }}>左右滑動可以比較三個方案。沒填完也能先存。</p>}
+              </div>
+              <p style={{ margin: "8px 0 0", fontSize: 13, color: C.ink3 }}>{singleConsult ? "例如 1 小時市場諮詢 NT$888。只用 Basic 欄位，一次性計費。" : "Basic、Standard、Premium 三個方案都要填，全部為一次性計費。"}</p>
+            </fieldset>
+          ) : null}
+          <div className="fl-price-scroll">
+            <table className={pricingTiers.length === 1 ? "fl-price-table is-retainer" : "fl-price-table"}>
+              <thead>
+                <tr>
+                  <th />
+                  {pricingTiers.map((tier) => <th key={tier} scope="col">{packageTitle(serviceType, tier, consultMode)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                <PriceRow label="方案名稱" tiers={pricingTiers} packages={packages} errors={errors} field="name" placeholder={retainer ? "每月顧問" : singleConsult ? "1 小時市場諮詢" : "入門健檢"} tierName={(tier) => packageTitle(serviceType, tier, consultMode)} onChange={patchPackage} />
+                <PriceRow label="簡短說明" tiers={pricingTiers} packages={packages} errors={errors} field="summary" placeholder="一句話說這個方案包含什麼" tierName={(tier) => packageTitle(serviceType, tier, consultMode)} onChange={patchPackage} />
+                <PriceRow label={retainer ? "每月天數" : "交付天數"} tiers={pricingTiers} packages={packages} errors={errors} field="delivery_days" placeholder={singleConsult ? "1" : "5"} tierName={(tier) => packageTitle(serviceType, tier, consultMode)} onChange={patchPackage} />
+                <PriceRow label={retainer ? "每月修改" : "修改次數"} tiers={pricingTiers} packages={packages} errors={errors} field="revisions" placeholder="1" tierName={(tier) => packageTitle(serviceType, tier, consultMode)} onChange={patchPackage} />
+                <tr>
+                  <th scope="row">包含內容</th>
+                  {pricingTiers.map((tier) => {
+                    const pkg = packages.find((item) => item.tier === tier)!;
+                    return (
+                      <td key={tier}>
+                        <span className="fl-tier-tag">{packageTitle(serviceType, tier, consultMode)}</span>
+                        <FeatureList items={pkg.features} onChange={(features) => patchPackage(tier, { features })} />
+                        {errors[`${tier}-feat`] ? <div style={{ color: "#B4533C", fontSize: 12, marginTop: 4 }}>{errors[`${tier}-feat`]}</div> : null}
+                      </td>
+                    );
+                  })}
+                </tr>
+                <tr>
+                  <th scope="row">{retainer ? "每月價格" : "價格 NT$"}</th>
+                  {pricingTiers.map((tier) => {
+                    const pkg = packages.find((item) => item.tier === tier)!;
+                    const label = packageTitle(serviceType, tier, consultMode);
+                    return (
+                      <td key={tier}>
+                        <span className="fl-tier-tag">{label}</span>
+                        <span style={{ position: "relative", display: "block" }}>
+                          <input className="fl-mini" inputMode="numeric" aria-label={`${label}價格`} value={pkg.price} placeholder={singleConsult ? "888" : "4800"} onChange={(event) => patchPackage(tier, { price: event.target.value })} style={{ paddingRight: retainer ? 42 : 12 }} />
+                          {retainer ? <span aria-hidden="true" style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", color: C.ink3 }}>/月</span> : null}
+                        </span>
+                        {errors[`${tier}-price`] ? <div style={{ color: "#B4533C", fontSize: 12, marginTop: 4 }}>{errors[`${tier}-price`]}</div> : null}
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {retainer ? <TrialSection trialOn={trialOn} packages={packages} errors={errors} onToggle={(on) => {
+            setTrialOn(on);
+            if (on) setPackages((curr) => curr.map((pkg) => pkg.tier === "standard" && !pkg.name.trim() ? { ...pkg, name: "首次單買試做" } : pkg));
+          }} onChange={patchPackage} /> : null}
+          <p style={{ fontSize: 13, color: C.ink3, marginTop: 8 }}>{retainer ? "每月天數也可以當成你的回應週期。試做方案是一次性計費，不加也不影響每月方案。" : singleConsult ? "這是一次性計費。若企業需要比較深度，再改成三級方案。" : "左右滑動可以比較三個方案。沒填完也能先存。"}</p>
         </div>
       ) : null}
 
@@ -712,6 +791,57 @@ export function ServiceWizard({
   );
 }
 
+function TrialSection({
+  trialOn, packages, errors, onToggle, onChange,
+}: {
+  trialOn: boolean;
+  packages: PkgDraft[];
+  errors: Record<string, string>;
+  onToggle: (on: boolean) => void;
+  onChange: (tier: Tier, patch: Partial<PkgDraft>) => void;
+}) {
+  const pkg = packages.find((item) => item.tier === "standard")!;
+  return (
+    <section style={{ marginTop: 16, border: `1px solid ${C.line}`, borderRadius: 18, padding: 16, background: C.white }}>
+      <label style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+        <input type="checkbox" checked={trialOn} onChange={(event) => onToggle(event.target.checked)} style={{ marginTop: 4 }} />
+        <span>
+          <span style={{ display: "block", fontWeight: 800, color: C.ink }}>首次單買試做方案（選填）</span>
+          <span style={{ display: "block", marginTop: 4, fontSize: 13, lineHeight: 1.6, color: C.ink3 }}>一次性價格，給想先試做再決定每月合作的企業。使用 Standard 方案欄位。</span>
+        </span>
+      </label>
+      {trialOn ? (
+        <div style={{ marginTop: 14 }}>
+          <Field label="方案名稱" value={pkg.name} placeholder="首次單買試做" error={errors["standard-name"]} onChange={(value) => onChange("standard", { name: value })} />
+          <Field label="簡短說明" value={pkg.summary} placeholder="一句話說試做包含什麼" error={errors["standard-summary"]} onChange={(value) => onChange("standard", { summary: value })} />
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 }}>
+            <label style={{ display: "block" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: C.ink2, marginBottom: 6 }}>一次性價格 NT$</div>
+              <input className="fl-mini" inputMode="numeric" aria-label="首次單買試做價格" value={pkg.price} placeholder="8800" onChange={(event) => onChange("standard", { price: event.target.value })} />
+              {errors["standard-price"] ? <div style={{ color: "#B4533C", fontSize: 12, marginTop: 4 }}>{errors["standard-price"]}</div> : null}
+            </label>
+            <label style={{ display: "block" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: C.ink2, marginBottom: 6 }}>交付天數</div>
+              <input className="fl-mini" inputMode="numeric" aria-label="首次單買試做交付天數" value={pkg.delivery_days} placeholder="7" onChange={(event) => onChange("standard", { delivery_days: event.target.value })} />
+              {errors["standard-days"] ? <div style={{ color: "#B4533C", fontSize: 12, marginTop: 4 }}>{errors["standard-days"]}</div> : null}
+            </label>
+            <label style={{ display: "block" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: C.ink2, marginBottom: 6 }}>修改次數</div>
+              <input className="fl-mini" inputMode="numeric" aria-label="首次單買試做修改次數" value={pkg.revisions} placeholder="1" onChange={(event) => onChange("standard", { revisions: event.target.value })} />
+              {errors["standard-rev"] ? <div style={{ color: "#B4533C", fontSize: 12, marginTop: 4 }}>{errors["standard-rev"]}</div> : null}
+            </label>
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: C.ink2, marginBottom: 6 }}>交付內容</div>
+            <FeatureList items={pkg.features} onChange={(features) => onChange("standard", { features })} />
+            {errors["standard-feat"] ? <div style={{ color: "#B4533C", fontSize: 12, marginTop: 4 }}>{errors["standard-feat"]}</div> : null}
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function PriceRow({
   label, tiers, packages, errors,   field, placeholder, tierName, onChange,
 }: {
@@ -733,7 +863,7 @@ function PriceRow({
         return (
           <td key={tier}>
             <span className="fl-tier-tag">{tierName(tier)}</span>
-            <input className="fl-mini" aria-label={`${TIER_LABEL[tier]} ${label}`} inputMode={field === "delivery_days" || field === "revisions" ? "numeric" : "text"} value={pkg[field]} placeholder={placeholder} onChange={(event) => onChange(tier, { [field]: event.target.value })} />
+            <input className="fl-mini" aria-label={`${tierName(tier)} ${label}`} inputMode={field === "delivery_days" || field === "revisions" ? "numeric" : "text"} value={pkg[field]} placeholder={placeholder} onChange={(event) => onChange(tier, { [field]: event.target.value })} />
             {message ? <div style={{ color: "#B4533C", fontSize: 12, marginTop: 4 }}>{message}</div> : null}
           </td>
         );

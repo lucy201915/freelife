@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { billingOf, serviceTypeOf } from "./service-display";
+import { billingOf, searchTagsOf, serviceTypeOf } from "./service-display";
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -65,6 +65,8 @@ export type PublicService = {
   review_count: number;
   service_type: ServiceType;
   price_period: BillingPeriod;
+  subcategory?: string;
+  search_tags?: string[];
 };
 
 export type ServicePackage = {
@@ -76,6 +78,7 @@ export type ServicePackage = {
   delivery_days: number;
   revisions: number;
   features: string[];
+  summary?: string;
 };
 
 export type ServicePage = {
@@ -84,6 +87,8 @@ export type ServicePage = {
     slug: string;
     title: string;
     category: string;
+    subcategory?: string;
+    search_tags?: string[];
     description: string;
     images: string[];
     availability: boolean;
@@ -188,6 +193,8 @@ export async function listPublicServices(query = "", category = "") {
     basic_price: row.basic_price == null ? null : Number(row.basic_price),
     service_type: serviceTypeOf(row.service_type),
     price_period: billingOf(row.price_period),
+    subcategory: typeof row.subcategory === "string" ? row.subcategory : "",
+    search_tags: searchTagsOf(row.search_tags),
   })) as PublicService[];
 }
 
@@ -201,12 +208,19 @@ export async function getPublicServicePage(slug: string): Promise<ServicePage | 
   page.service = {
     ...page.service,
     service_type: serviceTypeOf(page.service.service_type),
+    subcategory: typeof page.service.subcategory === "string" ? page.service.subcategory : "",
+    search_tags: searchTagsOf(page.service.search_tags),
     images: Array.isArray(page.service.images) ? page.service.images.map(String) : [],
   };
   page.packages = (page.packages || []).map((p) => ({
     ...p,
     name: typeof p.name === "string" ? p.name : "",
-    billing_period: billingOf(p.billing_period),
+    summary: typeof p.summary === "string" ? p.summary : "",
+    billing_period: p.billing_period === "monthly" || p.billing_period === "one_time"
+      ? p.billing_period
+      : page.service.service_type === "retainer" && p.tier === "basic"
+        ? "monthly"
+        : "one_time",
     features: Array.isArray(p.features) ? p.features.map(String) : [],
   }));
   page.related = (page.related || []).map((item) => ({
@@ -248,8 +262,10 @@ export function rpcMessage(err: unknown): string {
     cannot_contact_self: "不能聯絡自己",
     invalid_invite_kind: "邀請類型不正確",
     invalid_rating: "評分需為 1 到 5 星",
-    service_needs_three_packages: "上架前請填好 Basic、Standard、Premium 三個方案",
-    retainer_needs_one_monthly_package: "月費顧問只能有一個「每月」計費方案",
+    service_needs_three_packages: "上架前請填好 Basic、Standard、Premium 三個一次性方案",
+    consult_needs_one_or_three_packages: "諮詢請擇一：只刊登一個一次性方案，或一次填好 Basic、Standard、Premium 三個一次性方案",
+    retainer_needs_one_monthly_package: "月費顧問需要一個每月方案",
+    retainer_package_shape: "月費顧問需要一個每月方案。若要加首次單買試做，請只多一個一次性的 Standard 方案",
     one_time_service_has_monthly_package: "諮詢和專案包的方案需為一次性計費",
     talent_profile_not_onboarded: "請先完成個人檔案，才能上架服務",
     pause_service_before_removing_package: "服務上架中無法刪除方案，請先改成「暫停展示」",

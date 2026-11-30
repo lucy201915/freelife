@@ -209,12 +209,12 @@ export function serviceJsonLd(page: ServicePage): { service: Record<string, unkn
       availability: page.service.availability ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
       offers: page.packages.map((pkg) => ({
         "@type": "Offer",
-        name: TIER_NAME[pkg.tier] || pkg.tier,
+        name: pkg.name?.trim() || TIER_NAME[pkg.tier] || pkg.tier,
         price: Number(pkg.price),
         priceCurrency: "TWD",
         url,
         availability: page.service.availability ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-        description: `${pkg.delivery_days} 天交付，修訂 ${pkg.revisions} 次`,
+        description: [pkg.summary?.trim(), `${pkg.delivery_days} 天交付，修訂 ${pkg.revisions} 次`].filter(Boolean).join("。"),
       })),
     };
   }

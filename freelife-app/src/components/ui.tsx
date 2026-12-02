@@ -237,7 +237,7 @@ export function SecHead({ eyebrow, title, sub, right, as = "h2", className }: { 
 
 export function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button className="fl-chip" onClick={onClick} style={{ border: `1px solid ${active ? C.forest : C.line}`, background: active ? C.forest : C.white, color: active ? C.ivory : C.ink2, borderRadius: 999, padding: "9px 18px", fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>
+    <button type="button" className="fl-chip" aria-pressed={active} onClick={onClick} style={{ border: `1px solid ${active ? C.forest : C.line}`, background: active ? C.forest : C.white, color: active ? C.ivory : C.ink2, borderRadius: 999, padding: "9px 18px", fontSize: 14, fontWeight: 500, whiteSpace: "nowrap" }}>
       {children}
     </button>
   );

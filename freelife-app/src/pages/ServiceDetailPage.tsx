@@ -7,7 +7,7 @@ import { useBootstrap } from "../lib/bootstrap";
 import { BRAND_WORDMARK, absoluteUrl, catalogPath, summarize } from "../lib/site";
 import { C, TIER_LABEL, btn, card, wrap } from "../lib/theme";
 import { getPublicServicePage, publicMediaUrl, rpcMessage, startPayment, type ServicePackage, type ServicePage } from "../lib/supabase";
-import { SERVICE_TYPE_LABEL, billingOf, formatPlanPrice, formatStartingPrice, serviceTypeOf } from "../lib/service-display";
+import { SERVICE_TYPE_LABEL, buyerPlanLabel, formatPlanPrice, formatStartingPrice, planPeriod, searchTagsOf, serviceTypeOf } from "../lib/service-display";
 import { Icon, Image, Photo, Stars, initialsOf } from "../components/ui";
 
 export default function ServiceDetailPage() {
@@ -49,8 +49,14 @@ export default function ServiceDetailPage() {
         const data = await getPublicServicePage(slug);
         if (cancelled) return;
         setPage(data);
-        const hasStd = data?.packages?.some((p) => p.tier === "standard");
-        setTier(hasStd ? "standard" : (data?.packages?.[0]?.tier as typeof tier) || "basic");
+        const loaded = data?.packages || [];
+        const loadedType = serviceTypeOf(data?.service.service_type);
+        const preferred = loadedType === "retainer"
+          ? loaded.find((item) => item.tier === "basic") || loaded[0]
+          : loadedType === "consult" && loaded.length <= 1
+            ? loaded[0]
+            : loaded.find((item) => item.tier === "standard") || loaded[0];
+        setTier((preferred?.tier as typeof tier) || "basic");
       } catch (err: unknown) {
         if (!cancelled) {
           setError(rpcMessage(err));
@@ -110,7 +116,12 @@ export default function ServiceDetailPage() {
   const skills = Array.isArray(page?.talent.skills) ? (page!.talent.skills as string[]) : [];
   const serviceType = serviceTypeOf(page?.service.service_type);
   const isRetainer = serviceType === "retainer";
-  const monthlyPlan = isRetainer || billingOf(pkg?.billing_period) === "monthly";
+  const packageCount = page?.packages?.length || 0;
+  const selectedPeriod = pkg ? planPeriod(serviceType, pkg) : "one_time";
+  const selectedMonthly = selectedPeriod === "monthly";
+  const planLabel = pkg ? buyerPlanLabel(serviceType, pkg, packageCount) : "";
+  const searchTags = searchTagsOf(page?.service.search_tags);
+  const subcategory = page?.service.subcategory?.trim() || "";
 
   const requireBusiness = (action: () => void) => {
     if (!profile) {
@@ -223,31 +234,54 @@ export default function ServiceDetailPage() {
     );
   }
 
-  const orderLabel = !page.service.availability ? "目前暫停接案" : isRetainer ? "預約月費顧問" : "立即合作";
+  const orderLabel = !page.service.availability ? "目前暫停接案" : selectedMonthly ? "預約月費顧問" : "立即合作";
+  const choicePackages = isRetainer
+    ? [...page.packages].sort((a, b) => (a.tier === "basic" ? -1 : b.tier === "basic" ? 1 : a.tier === "standard" ? -1 : 1))
+    : page.packages;
+  const showTierSwitcher = !isRetainer && packageCount > 1;
+  const showRetainerChoices = isRetainer && packageCount > 1;
   const PackageCard = ({ desktopCta }: { desktopCta?: boolean }) => (
     <div className="fl-pkg-col" style={{ ...card, padding: 22, position: "sticky", top: 96 }}>
-      {isRetainer ? (
-        <div style={{ fontWeight: 700, color: C.ink, marginBottom: 12 }}>月費方案</div>
-      ) : (
+      {showRetainerChoices ? (
+        <div role="radiogroup" aria-label="選擇方案" style={{ display: "flex", gap: 6, flexWrap: "wrap", background: C.ivory2, borderRadius: 16, padding: 4, marginBottom: 18 }}>
+          {choicePackages.map((item) => {
+            const label = buyerPlanLabel(serviceType, item, packageCount);
+            const selected = tier === item.tier;
+            return (
+              <button key={item.tier} type="button" role="radio" aria-checked={selected} className="fl-btn" onClick={() => setTier(item.tier)} style={{ flex: "1 1 120px", border: "none", borderRadius: 12, padding: "9px 8px", fontSize: 13, fontWeight: 700, lineHeight: 1.35, background: selected ? C.forest : "transparent", color: selected ? C.ivory : C.ink2, minHeight: 40 }}>
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      ) : showTierSwitcher ? (
         <div style={{ display: "flex", gap: 6, background: C.ivory2, borderRadius: 999, padding: 4, marginBottom: 18 }}>
           {(["basic", "standard", "premium"] as const).map((t) => {
             const exists = page.packages.some((p) => p.tier === t);
             return (
-              <button key={t} disabled={!exists} className="fl-btn" onClick={() => exists && setTier(t)} style={{ flex: 1, border: "none", borderRadius: 999, padding: "9px 0", fontSize: 13, fontWeight: 700, background: tier === t ? C.forest : "transparent", color: tier === t ? C.ivory : exists ? C.ink2 : C.ink3, minHeight: 40, opacity: exists ? 1 : 0.45 }}>
+              <button key={t} type="button" disabled={!exists} className="fl-btn" onClick={() => exists && setTier(t)} style={{ flex: 1, border: "none", borderRadius: 999, padding: "9px 0", fontSize: 13, fontWeight: 700, background: tier === t ? C.forest : "transparent", color: tier === t ? C.ivory : exists ? C.ink2 : C.ink3, minHeight: 40, opacity: exists ? 1 : 0.45 }}>
                 {TIER_LABEL[t]}
               </button>
             );
           })}
         </div>
+      ) : (
+        <div style={{ fontWeight: 700, color: C.ink, marginBottom: 12 }}>{planLabel || "方案"}</div>
       )}
       {pkg ? (
         <>
-          {!isRetainer ? <div style={{ fontWeight: 700, color: C.ink, marginBottom: 4 }}>{TIER_LABEL[pkg.tier]}</div> : null}
-          {pkg.name ? <div style={{ fontSize: 14, color: C.ink2, marginBottom: 8 }}>{pkg.name}</div> : null}
-          <div style={{ fontSize: 32, fontWeight: 800, color: C.forest }}>{formatPlanPrice(pkg.price, monthlyPlan ? "monthly" : "one_time")}</div>
-          <div style={{ display: "flex", gap: 16, margin: "12px 0 18px", color: C.ink2, fontSize: 14 }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="clock" size={16} />{isRetainer ? `每月 ${pkg.delivery_days} 天交付` : `${pkg.delivery_days} 天交付`}</span>
-            <span>{isRetainer ? `每月修訂 ${pkg.revisions} 次` : `修訂 ${pkg.revisions} 次`}</span>
+          {showTierSwitcher || showRetainerChoices ? <div style={{ fontWeight: 700, color: C.ink, marginBottom: 4 }}>{planLabel}</div> : null}
+          {pkg.name && pkg.name !== planLabel ? <div style={{ fontSize: 14, color: C.ink2, marginBottom: 8 }}>{pkg.name}</div> : null}
+          {pkg.summary ? (
+            <div style={{ margin: "4px 0 12px", padding: "10px 12px", background: C.sageMist, borderRadius: 12 }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: C.forest, marginBottom: 4 }}>方案說明</div>
+              <div style={{ fontSize: 14, lineHeight: 1.7, color: C.ink }}>{pkg.summary}</div>
+            </div>
+          ) : null}
+          <div style={{ fontSize: 32, fontWeight: 800, color: C.forest }}>{formatPlanPrice(pkg.price, selectedPeriod)}</div>
+          <div style={{ display: "flex", gap: 16, margin: "12px 0 18px", color: C.ink2, fontSize: 14, flexWrap: "wrap" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="clock" size={16} />{selectedMonthly ? `每月 ${pkg.delivery_days} 天交付` : `${pkg.delivery_days} 天交付`}</span>
+            <span>{selectedMonthly ? `每月修訂 ${pkg.revisions} 次` : `修訂 ${pkg.revisions} 次`}</span>
           </div>
           <ul style={{ margin: "0 0 18px", padding: "0 0 0 18px", color: C.ink2, fontSize: 14, lineHeight: 1.8 }}>
             {(pkg.features || []).map((f) => <li key={f}>{f}</li>)}
@@ -281,9 +315,14 @@ export default function ServiceDetailPage() {
           <div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
               <span className="fl-type-pill">{SERVICE_TYPE_LABEL[serviceType]}</span>
-              <span style={{ fontSize: 13, color: C.ink2, alignSelf: "center" }}>{page.service.category}</span>
+              <span style={{ fontSize: 13, color: C.ink2, alignSelf: "center" }}>{page.service.category}{subcategory ? `・${subcategory}` : ""}</span>
             </div>
-            <h1 style={{ fontSize: "clamp(26px, 3vw, 36px)", fontWeight: 800, color: C.ink, lineHeight: 1.3, marginBottom: 18 }}>{page.service.title}</h1>
+            <h1 style={{ fontSize: "clamp(26px, 3vw, 36px)", fontWeight: 800, color: C.ink, lineHeight: 1.3, marginBottom: searchTags.length ? 12 : 18 }}>{page.service.title}</h1>
+            {searchTags.length ? (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
+                {searchTags.map((tag) => <span key={tag} className="fl-svc-tag">{tag}</span>)}
+              </div>
+            ) : null}
             <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 22, flexWrap: "wrap" }}>
               <div style={{ width: 48, height: 48, borderRadius: 999, overflow: "hidden", background: C.forest, color: C.ivory, display: "grid", placeItems: "center", fontWeight: 700 }}>
                 {initialsOf(page.talent.name)}
@@ -318,13 +357,13 @@ export default function ServiceDetailPage() {
             </Section>
 
             {pkg ? (
-              <Section title={isRetainer ? "每月包含" : "這個方案包含"}>
-                {!isRetainer && pkg.name ? <div style={{ fontWeight: 700, color: C.ink, marginBottom: 8 }}>{TIER_LABEL[pkg.tier]}・{pkg.name}</div> : null}
-                {isRetainer && pkg.name ? <div style={{ fontWeight: 700, color: C.ink, marginBottom: 8 }}>{pkg.name}</div> : null}
+              <Section title={selectedMonthly ? "每月包含" : "這個方案包含"}>
+                <div style={{ fontWeight: 700, color: C.ink, marginBottom: 8 }}>{planLabel}{pkg.name && pkg.name !== planLabel ? `・${pkg.name}` : ""}</div>
+                {pkg.summary ? <p style={{ margin: "0 0 10px", color: C.ink2, lineHeight: 1.7 }}>{pkg.summary}</p> : null}
                 <ul style={{ margin: 0, paddingLeft: 18, color: C.ink2, lineHeight: 1.9 }}>
                   {(pkg.features || []).map((f) => <li key={f}>{f}</li>)}
                 </ul>
-                <div style={{ marginTop: 10, color: C.ink3, fontSize: 14 }}>{isRetainer ? `每月 ${pkg.delivery_days} 天交付・每月可修訂 ${pkg.revisions} 次` : `${pkg.delivery_days} 天交付・可修訂 ${pkg.revisions} 次`}</div>
+                <div style={{ marginTop: 10, color: C.ink3, fontSize: 14 }}>{selectedMonthly ? `每月 ${pkg.delivery_days} 天交付・每月可修訂 ${pkg.revisions} 次` : `${pkg.delivery_days} 天交付・可修訂 ${pkg.revisions} 次`}</div>
               </Section>
             ) : null}
 
@@ -416,12 +455,12 @@ export default function ServiceDetailPage() {
 
       <div className="fl-mobile-cta" style={{ display: "none", position: "fixed", left: 0, right: 0, bottom: 0, background: "rgba(253,252,250,.96)", borderTop: `1px solid ${C.line}`, padding: "10px 16px calc(10px + env(safe-area-inset-bottom))", zIndex: 50, gap: 10, alignItems: "center", justifyContent: "space-between" }}>
         <div>
-          <div style={{ fontSize: 12, color: C.ink3 }}>{pkg ? (isRetainer ? "月費方案" : TIER_LABEL[pkg.tier]) : ""}{pkg ? `・${pkg.delivery_days} 天` : ""}</div>
-          <div style={{ fontWeight: 800, color: C.forest, fontSize: 18 }}>{pkg ? formatPlanPrice(pkg.price, monthlyPlan ? "monthly" : "one_time") : ""}</div>
+          <div style={{ fontSize: 12, color: C.ink3 }}>{planLabel}{pkg ? `・${pkg.delivery_days} 天` : ""}</div>
+          <div style={{ fontWeight: 800, color: C.forest, fontSize: 18 }}>{pkg ? formatPlanPrice(pkg.price, selectedPeriod) : ""}</div>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button className="fl-btn fl-ghost" style={btn("ghost")} onClick={() => requireBusiness(() => { setFormError(""); setContactOpen(true); })}>聯絡</button>
-          <button className="fl-btn fl-primary" style={btn("primary")} disabled={!page.service.availability} onClick={() => requireBusiness(() => { setFormError(""); setOrderStep("form"); setOrderOpen(true); })}>{isRetainer && page.service.availability ? "預約" : "立即合作"}</button>
+          <button className="fl-btn fl-primary" style={btn("primary")} disabled={!page.service.availability} onClick={() => requireBusiness(() => { setFormError(""); setOrderStep("form"); setOrderOpen(true); })}>{selectedMonthly && page.service.availability ? "預約" : "立即合作"}</button>
         </div>
       </div>
 
@@ -430,7 +469,7 @@ export default function ServiceDetailPage() {
           {orderStep === "form" ? (
             <>
               <h3 style={{ fontSize: 22, marginBottom: 8 }}>確認合作方案</h3>
-              <p style={{ color: C.ink2, marginBottom: 16 }}>{page.service.title}・{pkg ? `${isRetainer ? "月費方案" : TIER_LABEL[pkg.tier]}${pkg.name ? ` ${pkg.name}` : ""} ${formatPlanPrice(pkg.price, monthlyPlan ? "monthly" : "one_time")}` : ""}。價格由系統依方案寫入，無法在前端改價。</p>
+              <p style={{ color: C.ink2, marginBottom: 16 }}>{page.service.title}・{pkg ? `${planLabel}${pkg.name && pkg.name !== planLabel ? ` ${pkg.name}` : ""} ${formatPlanPrice(pkg.price, selectedPeriod)}` : ""}。價格由系統依方案寫入，無法在前端改價。</p>
               <label style={{ display: "block" }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: C.ink2, marginBottom: 6 }}>合作簡述 *</div>
                 <textarea className="fl-input" value={brief} onChange={(e) => setBrief(e.target.value)} rows={5} style={areaStyle} placeholder="請說明目標、時程與既有資料" />

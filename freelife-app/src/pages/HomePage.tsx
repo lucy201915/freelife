@@ -6,7 +6,7 @@ import { BRAND_WORDMARK, DEFAULT_DESCRIPTION, HERO_ALT, catalogPath, summarize }
 import { C, fmt, grid, wrap, type IconName } from "../lib/theme";
 import { listPublicTalents, listPublicServices, type PublicService, type PublicTalent } from "../lib/supabase";
 import { DEMO_SERVICES } from "../lib/demo-services";
-import { SERVICE_TYPE_LABEL, serviceTypeOf } from "../lib/service-display";
+import { SERVICE_TYPE_LABEL, searchTagsOf, serviceTypeOf } from "../lib/service-display";
 import { FEATURED_TALENT_PHOTOS } from "../lib/talent-photos";
 import { trackEvent } from "../lib/analytics";
 import { useAuth } from "../lib/auth";
@@ -699,6 +699,12 @@ export default function HomePage() {
                       <span style={{ fontSize: 12, fontWeight: 600, color: C.ink3 }}>{s.availability ? "可接案" : "暫停接案"}</span>
                     </div>
                     <h3 style={{ margin: "16px 0 6px", fontSize: 19, lineHeight: 1.45, color: C.ink }}>{s.title}</h3>
+                    {s.subcategory || searchTagsOf(s.search_tags).length ? (
+                      <div className="fl-svc-tags" style={{ marginBottom: 8 }}>
+                        {s.subcategory ? <span className="fl-svc-sub">{s.subcategory}</span> : null}
+                        {searchTagsOf(s.search_tags).map((tag) => <span key={tag} className="fl-svc-tag">{tag}</span>)}
+                      </div>
+                    ) : null}
                     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 14, color: C.ink2 }}>
                       <span>由 <b style={{ color: C.ink, fontWeight: 600 }}>{s.talent_name}</b> 提供</span>
                       {s.review_count > 0 ? <Stars value={s.avg_rating} reviews={s.review_count} /> : <span style={{ fontSize: 13, color: C.ink3 }}>{servicesState === "demo" ? "示範服務" : "尚無評價"}</span>}

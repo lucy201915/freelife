@@ -9,7 +9,7 @@ import { C, CATEGORIES, btn } from "../lib/theme";
 import { listPublicServices, publicMediaUrl, rpcMessage, type PublicService, type ServiceType } from "../lib/supabase";
 import { assignServiceCovers, type ServiceCover } from "../lib/service-covers";
 import { DEMO_SERVICES } from "../lib/demo-services";
-import { SERVICE_TYPE_LABEL, formatStartingPrice, serviceTypeOf } from "../lib/service-display";
+import { RECOMMENDED_SEARCH_TAGS, SERVICE_TYPE_LABEL, formatStartingPrice, searchTagsOf, serviceMatchesSearchTag, serviceTypeOf } from "../lib/service-display";
 import { featuredTalentPhoto } from "../lib/talent-photos";
 import { Icon, Photo, Pill, SecHead, initialsOf } from "../components/ui";
 
@@ -69,6 +69,18 @@ function Cover({ src, alt, initials, position }: { src: string; alt: string; ini
     );
   }
   return <img src={photo} alt={alt} style={{ objectPosition: position }} loading="eager" decoding="async" onError={() => setFailed(true)} />;
+}
+
+function ServiceMeta({ service }: { service: PublicService }) {
+  const tags = searchTagsOf(service.search_tags);
+  const subcategory = service.subcategory?.trim() || "";
+  if (!subcategory && !tags.length) return null;
+  return (
+    <div className="fl-svc-tags">
+      {subcategory ? <span className="fl-svc-sub">{subcategory}</span> : null}
+      {tags.map((tag) => <span key={tag} className="fl-svc-tag">{tag}</span>)}
+    </div>
+  );
 }
 
 function ServiceCard({
@@ -142,6 +154,7 @@ function ServiceCard({
         <h2 className="fl-svc-title">
           {demo ? service.title : <Link to={href}>{service.title}</Link>}
         </h2>
+        <ServiceMeta service={service} />
         <div className="fl-svc-rate">
           {service.review_count > 0 ? (
             <span><b>★</b>{Number(service.avg_rating || 0).toFixed(1)} ({service.review_count})</span>
@@ -172,6 +185,7 @@ export default function ServicesPage() {
   const [budget, setBudget] = useState<Budget>("all");
   const [sort, setSort] = useState<SortKey>("recommended");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [tagFilter, setTagFilter] = useState("");
   const bootList = boot.services;
   const bootHasLive = Boolean(bootList && bootList.length);
   const cachedCatalog = useRef<PublicService[] | null>(bootHasLive && bootList ? bootList : null);
@@ -272,6 +286,7 @@ export default function ServicesPage() {
     setBudget("all");
     setSort("recommended");
     setTypeFilter("all");
+    setTagFilter("");
     setParams(new URLSearchParams(), { replace: true });
   };
 
@@ -307,7 +322,7 @@ export default function ServicesPage() {
 
   const tabs = useMemo(() => ["全部", ...CATEGORIES], []);
   const shown = useMemo(() => {
-    const list = (rows ?? []).filter((service) => service.slug && matchesBudget(service, budget) && (typeFilter === "all" || service.service_type === typeFilter));
+    const list = (rows ?? []).filter((service) => service.slug && matchesBudget(service, budget) && (typeFilter === "all" || service.service_type === typeFilter) && serviceMatchesSearchTag(service, tagFilter));
     if (sort === "asc") {
       return [...list].sort((a, b) => (priceOf(a) ?? Number.POSITIVE_INFINITY) - (priceOf(b) ?? Number.POSITIVE_INFINITY));
     }
@@ -315,12 +330,12 @@ export default function ServicesPage() {
       return [...list].sort((a, b) => (priceOf(b) ?? Number.NEGATIVE_INFINITY) - (priceOf(a) ?? Number.NEGATIVE_INFINITY));
     }
     return list;
-  }, [rows, budget, sort, typeFilter]);
+  }, [rows, budget, sort, typeFilter, tagFilter]);
   const covers = useMemo(
     () => assignServiceCovers(shown.map((service) => ({ ...service, images: (service.images || []).map((src) => serviceImageSrc(src)) }))),
     [shown],
   );
-  const filtersActive = Boolean(appliedQ || category || budget !== "all" || sort !== "recommended" || typeFilter !== "all");
+  const filtersActive = Boolean(appliedQ || category || budget !== "all" || sort !== "recommended" || typeFilter !== "all" || tagFilter);
 
   return (
     <>
@@ -342,7 +357,7 @@ export default function ServicesPage() {
       <SiteHeader />
       <main className="fl-market">
         <Breadcrumbs items={[{ name: "首頁", to: "/" }, { name: "探索服務" }]} />
-        <SecHead className="fl-market-head" as="h1" eyebrow="服務市集" title="探索標準化服務" sub="以透明定價開始合作。可依類別與服務類型篩選；專案包可比較三個方案，月費顧問則以每月價格標示。" />
+        <SecHead className="fl-market-head" as="h1" eyebrow="服務市集" title="探索標準化服務" sub="以透明定價開始合作。可依類別、推薦標籤與服務類型篩選。" />
         <form role="search" className="fl-search fl-market-search" onSubmit={(e: FormEvent) => { e.preventDefault(); apply(q, category); }} style={{ marginBottom: 22, background: C.white, border: `1px solid ${C.line}`, borderRadius: 999, padding: 8, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, boxShadow: "0 18px 40px rgba(46,106,76,.08)" }}>
           <div style={{ flex: "1 1 180px", display: "flex", alignItems: "center", gap: 10, padding: "0 12px", minWidth: 0 }}>
             <Icon name="search" color={C.ink3} />
@@ -359,6 +374,11 @@ export default function ServicesPage() {
         <div className="fl-market-types" aria-label="服務類型">
           {TYPE_FILTERS.map((item) => (
             <Pill key={item.id} active={typeFilter === item.id} onClick={() => setTypeFilter(item.id)}>{item.label}</Pill>
+          ))}
+        </div>
+        <div className="fl-market-tags" role="group" aria-label="推薦搜尋標籤">
+          {RECOMMENDED_SEARCH_TAGS.map((tag) => (
+            <Pill key={tag} active={tagFilter === tag} onClick={() => setTagFilter((current) => current === tag ? "" : tag)}>{tag}</Pill>
           ))}
         </div>
 
@@ -394,7 +414,7 @@ export default function ServicesPage() {
         ) : shown.length === 0 ? (
           <div className="fl-svc-empty">
             <h2>目前沒有符合的服務</h2>
-            <p>換個關鍵字、類別、類型或預算再試試看，或直接看全部上架服務。</p>
+            <p>換個關鍵字、標籤、類別、類型或預算再試試看，或直接看全部上架服務。</p>
             <button type="button" onClick={clearAll}>查看全部服務</button>
           </div>
         ) : (

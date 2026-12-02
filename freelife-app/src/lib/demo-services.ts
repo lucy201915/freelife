@@ -23,6 +23,8 @@ export const DEMO_SERVICES: PublicService[] = [
     review_count: 0,
     service_type: "package",
     price_period: "one_time",
+    subcategory: "社群經營",
+    search_tags: ["社群代操與短影音", "廣告投放與 SEO"],
   },
   {
     id: "demo-startup-brand-identity",
@@ -41,6 +43,8 @@ export const DEMO_SERVICES: PublicService[] = [
     review_count: 0,
     service_type: "package",
     price_period: "one_time",
+    subcategory: "品牌識別",
+    search_tags: ["品牌識別與平面設計", "簡報與募資 Pitch Deck"],
   },
   {
     id: "demo-b2b-outreach-list",
@@ -59,6 +63,8 @@ export const DEMO_SERVICES: PublicService[] = [
     review_count: 0,
     service_type: "package",
     price_period: "one_time",
+    subcategory: "名單建置",
+    search_tags: ["B2B 開發與名單建置"],
   },
   {
     id: "demo-onepage-brand-site",
@@ -77,6 +83,8 @@ export const DEMO_SERVICES: PublicService[] = [
     review_count: 0,
     service_type: "package",
     price_period: "one_time",
+    subcategory: "形象網站",
+    search_tags: ["網站與一頁式建置", "廣告投放與 SEO"],
   },
   {
     id: "demo-press-release-media",
@@ -95,5 +103,7 @@ export const DEMO_SERVICES: PublicService[] = [
     review_count: 0,
     service_type: "package",
     price_period: "one_time",
+    subcategory: "新聞稿",
+    search_tags: ["新聞稿與商業文案"],
   },
 ];

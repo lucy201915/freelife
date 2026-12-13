@@ -48,27 +48,18 @@ export function searchTagsOf(value: unknown): string[] {
   return tags;
 }
 
-/** Tag chip match. Missing search_tags falls back to title, category, subcategory, and description. */
+/**
+ * Tag-chip match. A chip matches only when `search_tags` contains that exact tag.
+ * Services with no tags do not match. Free-text search (`?q=`, homepage search)
+ * is a separate path and still matches title, description, and other text.
+ */
 export function serviceMatchesSearchTag(
-  service: {
-    title?: string;
-    category?: string;
-    subcategory?: string;
-    description?: string;
-    search_tags?: unknown;
-  },
+  service: { search_tags?: unknown },
   tag: string,
 ): boolean {
   const wanted = tag.trim();
   if (!wanted) return true;
-  if (searchTagsOf(service.search_tags).includes(wanted)) return true;
-  const haystack = [service.title, service.category, service.subcategory, service.description]
-    .map((part) => String(part || ""))
-    .join("\n");
-  if (!haystack.trim()) return false;
-  if (haystack.includes(wanted)) return true;
-  const head = wanted.split(/\s*(?:與|和|及)\s*/)[0]?.trim() ?? "";
-  return head.length >= 2 && head !== wanted && haystack.includes(head);
+  return searchTagsOf(service.search_tags).includes(wanted);
 }
 
 /** Use an explicit billing field. Older payloads omit it; a retainer basic plan is monthly. */

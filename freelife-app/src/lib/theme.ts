@@ -42,8 +42,14 @@ export const CSS = `
 .fl-light:hover { background: ${C.ivory2} !important; }
 .fl-link { cursor: pointer; transition: color .2s ease; }
 .fl-link:hover { color: ${C.forest2} !important; text-decoration: underline; text-underline-offset: 5px; }
-.fl-chip { cursor: pointer; transition: all .2s ease; }
-.fl-chip:hover { border-color: ${C.sage} !important; color: ${C.forest} !important; }
+.fl-chip { cursor: pointer; transition: border-color .2s ease, box-shadow .2s ease; }
+.fl-chip:hover:not([aria-pressed="true"]) { border-color: ${C.sage} !important; color: ${C.forest} !important; }
+.fl-chip[aria-pressed="true"]:hover,
+.fl-chip[aria-pressed="true"]:focus-visible {
+  border-color: ${C.forest2} !important;
+  background: ${C.forest2} !important;
+  color: ${C.ivory} !important;
+}
 .fl-tile { cursor: pointer; transition: all .22s ease; }
 .fl-tile:hover { border-color: ${C.sage} !important; background: ${C.white} !important; transform: translateY(-3px); }
 .fl-tile:hover .fl-tile-ic { background: ${C.forest} !important; }

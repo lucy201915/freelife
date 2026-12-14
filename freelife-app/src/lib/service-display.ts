@@ -16,13 +16,13 @@ export const RECOMMENDED_SEARCH_TAGS = [
 export type ConsultMode = "single" | "triple";
 
 export const SERVICE_TYPES: { id: ServiceType; label: string; hint: string }[] = [
-  { id: "consult", label: "90 分鐘諮詢", hint: "可只刊登一個一次性諮詢方案，例如 1 小時 NT$888；也可以改成三級方案。" },
+  { id: "consult", label: "1 小時諮詢", hint: "可只刊登一個一次性諮詢方案，例如 1 小時 NT$888；也可以改成三級方案。" },
   { id: "package", label: "標準專案包", hint: "三個一次性方案：Basic、Standard、Premium。" },
   { id: "retainer", label: "月費顧問", hint: "以一個每月方案為主，可再加選填的首次單買試做。" },
 ];
 
 export const SERVICE_TYPE_LABEL: Record<ServiceType, string> = {
-  consult: "90 分鐘諮詢",
+  consult: "1 小時諮詢",
   package: "專案包",
   retainer: "月費顧問",
 };

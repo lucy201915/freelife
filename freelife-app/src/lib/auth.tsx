@@ -223,8 +223,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     <input className="fl-input" value={authName} onChange={(e: ChangeEvent<HTMLInputElement>) => setAuthName(e.target.value)} style={inputStyle} />
                   </label>
                   <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-                    <button type="button" className="fl-chip" onClick={() => setAuthRole("business")} style={{ border: `1px solid ${authRole === "business" ? C.forest : C.line}`, background: authRole === "business" ? C.forest : C.white, color: authRole === "business" ? C.ivory : C.ink2, borderRadius: 999, padding: "9px 18px", fontSize: 14, fontWeight: 500 }}>我是企業雇主</button>
-                    <button type="button" className="fl-chip" onClick={() => setAuthRole("talent")} style={{ border: `1px solid ${authRole === "talent" ? C.forest : C.line}`, background: authRole === "talent" ? C.forest : C.white, color: authRole === "talent" ? C.ivory : C.ink2, borderRadius: 999, padding: "9px 18px", fontSize: 14, fontWeight: 500 }}>我是專業人才</button>
+                    <button type="button" className="fl-chip" aria-pressed={authRole === "business"} onClick={() => setAuthRole("business")} style={{ border: `1px solid ${authRole === "business" ? C.forest : C.line}`, background: authRole === "business" ? C.forest : C.white, color: authRole === "business" ? C.ivory : C.ink2, borderRadius: 999, padding: "9px 18px", fontSize: 14, fontWeight: 500 }}>我是企業雇主</button>
+                    <button type="button" className="fl-chip" aria-pressed={authRole === "talent"} onClick={() => setAuthRole("talent")} style={{ border: `1px solid ${authRole === "talent" ? C.forest : C.line}`, background: authRole === "talent" ? C.forest : C.white, color: authRole === "talent" ? C.ivory : C.ink2, borderRadius: 999, padding: "9px 18px", fontSize: 14, fontWeight: 500 }}>我是專業人才</button>
                   </div>
                   {authRole === "business" ? (
                     <label style={{ display: "block", marginBottom: 12 }}>

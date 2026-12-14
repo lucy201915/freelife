@@ -19,7 +19,7 @@ type TypeFilter = "all" | ServiceType;
 
 const TYPE_FILTERS: { id: TypeFilter; label: string }[] = [
   { id: "all", label: "全部類型" },
-  { id: "consult", label: "90 分鐘諮詢" },
+  { id: "consult", label: SERVICE_TYPE_LABEL.consult },
   { id: "package", label: "專案包" },
   { id: "retainer", label: "月費顧問" },
 ];
